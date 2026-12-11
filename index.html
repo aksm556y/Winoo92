@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K3 & WinGo Live Viewer — glass677-e2812 RTDB</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .bg-red-violet { background: linear-gradient(135deg, #dc2626 50%, #9333ea 50%); }
+        .bg-green-violet { background: linear-gradient(135deg, #16a34a 50%, #9333ea 50%); }
+        .dice-box {
+            width: 32px;
+            height: 32px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            font-weight: 800;
+            background: linear-gradient(145deg, #1f2937, #111827);
+            border: 1px solid #4b5563;
+            color: #fbbf24;
+        }
+    </style>
+</head>
+<body class="bg-gray-950 text-white font-sans min-h-screen pb-12">
+
+    <!-- Top Header & 3-Tab Navigation -->
+    <header class="bg-gray-900/95 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
+        <div class="max-w-lg mx-auto p-3.5 space-y-3">
+            <div class="flex justify-between items-center gap-2">
+                <h1 class="text-base sm:text-lg font-extrabold tracking-wide text-yellow-400 flex items-center gap-2">
+                    <i class="fa-solid fa-fire text-orange-500 animate-pulse"></i>
+                    glass677 RTDB Viewer
+                </h1>
+                <div class="flex items-center gap-1.5">
+                    <span id="fb-status-badge" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 flex items-center gap-1">
+                        <i class="fa-solid fa-database"></i>
+                        <span id="fb-status-text">RTDB Ready</span>
+                    </span>
+                    <span id="api-status" class="text-[11px] font-mono px-2 py-1 rounded-full bg-gray-800 text-gray-300 border border-gray-700">
+                        API...
+                    </span>
+                </div>
+            </div>
+
+            <!-- 3 Main Tabs -->
+            <div class="grid grid-cols-3 gap-1.5 bg-gray-950 p-1 rounded-xl border border-gray-800">
+                <button id="tab-K3" onclick="switchTab('K3')" class="py-2 rounded-lg font-bold text-xs sm:text-sm transition-all bg-indigo-600 text-white shadow">
+                    🎲 K3 1M
+                </button>
+                <button id="tab-WINGO" onclick="switchTab('WINGO')" class="py-2 rounded-lg font-bold text-xs sm:text-sm transition-all text-gray-400 hover:text-white">
+                    🎯 WinGo 30S
+                </button>
+                <button id="tab-STATS" onclick="switchTab('STATS')" class="py-2 rounded-lg font-bold text-xs sm:text-sm transition-all text-gray-400 hover:text-white">
+                    📊 Live Bars
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-lg mx-auto p-4 space-y-4">
+
+        <!-- VIEW 1 & 2: LIVE FEED (K3 / WINGO) -->
+        <div id="live-view-section" class="space-y-4">
+            <!-- Live Period & Countdown Card -->
+            <div id="live-card" class="bg-gradient-to-br from-indigo-900 via-purple-900 to-gray-900 rounded-2xl p-5 shadow-xl border border-indigo-500/30 flex justify-between items-center">
+                <div>
+                    <span id="active-mode-badge" class="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
+                        K3 1 Minute
+                    </span>
+                    <p class="text-xs text-gray-300 mt-2">Current Period ID</p>
+                    <h2 id="live-issue" class="text-lg sm:text-xl font-mono font-extrabold text-white tracking-tight mt-0.5">—</h2>
+                </div>
+                <div class="text-right">
+                    <p class="text-xs text-gray-300">Next Draw In</p>
+                    <h2 id="live-timer" class="text-3xl font-mono font-black text-yellow-400 mt-1">00:00</h2>
+                    <p id="draw-state" class="text-[11px] font-mono text-emerald-400 mt-1">● Auto-Sync RTDB</p>
+                </div>
+            </div>
+
+            <!-- Latest Completed Draw Banner -->
+            <div class="bg-gray-900 rounded-2xl p-4 border border-gray-800 flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Latest Completed Draw</p>
+                    <p id="latest-issue" class="text-xs font-mono text-gray-300 mt-0.5">Waiting for data...</p>
+                </div>
+                <div id="latest-visual" class="flex items-center gap-2"></div>
+            </div>
+
+            <!-- History Results Section -->
+            <div class="bg-gray-900 rounded-2xl p-4 shadow-lg border border-gray-800">
+                <div class="flex justify-between items-center mb-3">
+                    <div>
+                        <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Firebase Saved History</h3>
+                        <p id="history-count-label" class="text-[11px] font-mono text-gray-500">0 records loaded</p>
+                    </div>
+                    <button onclick="manualFullSync()" class="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1">
+                        <i class="fa-solid fa-rotate-right"></i> Sync Now
+                    </button>
+                </div>
+
+                <div id="table-header" class="grid grid-cols-12 text-[11px] font-bold text-gray-400 uppercase pb-2 border-b border-gray-800 px-2"></div>
+
+                <div id="history-list" class="divide-y divide-gray-800/70 max-h-[420px] overflow-y-auto mt-1">
+                    <p class="text-gray-500 text-center py-6 text-sm">Loading data...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 3: ANALYTICS & BAR CHARTS -->
+        <div id="stats-view-section" class="hidden space-y-4">
+
+            <!-- Analytics Mode Switcher & Controls -->
+            <div class="bg-gray-900 rounded-2xl p-4 border border-gray-800 space-y-3">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <h2 class="text-sm font-extrabold text-yellow-400 uppercase tracking-wide flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                            Live Firebase Bar Analytics
+                        </h2>
+                        <p id="stats-sample-count" class="text-xs text-gray-400 font-mono mt-0.5">Total DB Draws: 0</p>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <button onclick="exportSavedData()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-emerald-400 border border-gray-700" title="Export JSON">
+                            <i class="fa-solid fa-download"></i> JSON
+                        </button>
+                        <button onclick="clearFirebaseNode()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-red-950 text-xs font-semibold text-red-400 border border-gray-700" title="Clear Current Game Data">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sub-Selector: K3 vs WinGo Analytics -->
+                <div class="grid grid-cols-2 gap-2 bg-gray-950 p-1 rounded-xl border border-gray-800">
+                    <button id="stats-sub-K3" onclick="switchStatsMode('K3')" class="py-2 rounded-lg font-bold text-xs transition-all bg-indigo-600 text-white">
+                        🎲 K3 1M (<span id="count-badge-K3">0</span>)
+                    </button>
+                    <button id="stats-sub-WINGO" onclick="switchStatsMode('WINGO')" class="py-2 rounded-lg font-bold text-xs transition-all text-gray-400 hover:text-white">
+                        🎯 WinGo 30S (<span id="count-badge-WINGO">0</span>)
+                    </button>
+                </div>
+            </div>
+
+            <!-- BAR 1: BIG vs SMALL PERCENTAGE BAR -->
+            <div class="bg-gray-900 rounded-2xl p-4 border border-gray-800 space-y-2.5">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs font-bold uppercase tracking-wider text-gray-300">1. Big vs Small Live Bar</span>
+                    <span id="bs-counts" class="text-xs font-mono text-gray-400">Big: 0 | Small: 0</span>
+                </div>
+                <div class="w-full h-7 bg-gray-800 rounded-xl overflow-hidden flex font-mono text-xs font-extrabold shadow-inner">
+                    <div id="bar-big" style="width: 50%" class="bg-gradient-to-r from-orange-600 to-amber-500 flex items-center justify-start pl-2.5 text-white transition-all duration-500">
+                        50%
+                    </div>
+                    <div id="bar-small" style="width: 50%" class="bg-gradient-to-r from-blue-500 to-indigo-600 flex items-center justify-end pr-2.5 text-white transition-all duration-500">
+                        50%
+                    </div>
+                </div>
+                <div class="flex justify-between text-[11px] font-bold">
+                    <span class="text-orange-400">● BIG</span>
+                    <span class="text-blue-400">SMALL ●</span>
+                </div>
+            </div>
+
+            <!-- BAR 2: ODD/EVEN (K3) OR COLOR RATIO (WINGO) -->
+            <div class="bg-gray-900 rounded-2xl p-4 border border-gray-800 space-y-2.5">
+                <div class="flex justify-between items-center">
+                    <span id="bar2-title" class="text-xs font-bold uppercase tracking-wider text-gray-300">2. Odd vs Even Ratio</span>
+                    <span id="bar2-counts" class="text-xs font-mono text-gray-400">—</span>
+                </div>
+                <div id="bar2-container" class="w-full h-7 bg-gray-800 rounded-xl overflow-hidden flex font-mono text-xs font-extrabold shadow-inner"></div>
+                <div id="bar2-legend" class="flex justify-between text-[11px] font-bold"></div>
+            </div>
+
+            <!-- BAR 3: NUMBER / SUM FREQUENCY BAR CHART -->
+            <div class="bg-gray-900 rounded-2xl p-4 border border-gray-800 space-y-3">
+                <div class="flex justify-between items-center">
+                    <span id="bar3-title" class="text-xs font-bold uppercase tracking-wider text-gray-300">3. Number Occurrence %</span>
+                    <span id="hot-number-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/40">
+                        Hot: —
+                    </span>
+                </div>
+                <div id="number-bars-list" class="space-y-2"></div>
+            </div>
+
+            <!-- BAR 4: K3 DICE (1-6) BREAKDOWN -->
+            <div id="k3-dice-freq-card" class="bg-gray-900 rounded-2xl p-4 border border-gray-800 space-y-3">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs font-bold uppercase tracking-wider text-gray-300">4. Individual Dice Face (1–6) %</span>
+                    <span class="text-[11px] font-mono text-gray-400">All 3 dice combined</span>
+                </div>
+                <div id="k3-dice-bars" class="grid grid-cols-2 gap-2.5"></div>
+            </div>
+
+        </div>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCvBCSsyXmuRZEwKlgsylpeFTBgGasF6A8",
+            authDomain: "glass677-e2812.firebaseapp.com",
+            databaseURL: "https://glass677-e2812-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "glass677-e2812",
+            storageBucket: "glass677-e2812.firebasestorage.app",
+            messagingSenderId: "60571761261",
+            appId: "1:60571761261:web:10c4cefaf3581157191d64",
+            measurementId: "G-YH9Y0EHENX"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        try { getAnalytics(app); } catch (_) {}
+
+        const FIREBASE_DB_URL = firebaseConfig.databaseURL.replace(/\/+$/, "");
+
+        const APIS = {
+            K3: {
+                name: "K3 1 Minute",
+                live: "https://draw.ar-lottery01.com/K3/K3_1M.json",
+                hist: "https://draw.ar-lottery01.com/K3/K3_1M/GetHistoryIssuePage.json"
+            },
+            WINGO: {
+                name: "WinGo 30 Seconds",
+                live: "https://draw.ar-lottery01.com/WinGo/WinGo_30S.json",
+                hist: "https://draw.ar-lottery01.com/WinGo/WinGo_30S/GetHistoryIssuePage.json"
+            }
+        };
+
+        let activeTab = "K3";
+        let statsMode = "K3";
+        let liveTimers = { K3: 0, WINGO: 0 };
+        let liveIssues = { K3: "", WINGO: "" };
+        let lastFetchedIssues = { K3: "", WINGO: "" };
+
+        let store = { K3: [], WINGO: [] };
+        let knownIssueSets = { K3: new Set(), WINGO: new Set() };
+
+        function getDbEndpoint(path) {
+            return `${FIREBASE_DB_URL}/${path}.json`;
+        }
+
+        function updateFirebaseStatusUI(connected, labelText) {
+            const badge = document.getElementById("fb-status-badge");
+            const txt = document.getElementById("fb-status-text");
+            if (connected) {
+                badge.className = "text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 flex items-center gap-1";
+                txt.textContent = labelText || `RTDB (${store.K3.length + store.WINGO.length})`;
+            } else {
+                badge.className = "text-[11px] font-mono px-2.5 py-1 rounded-full bg-red-950 text-red-300 border border-red-700 flex items-center gap-1";
+                txt.textContent = labelText || "RTDB Err";
+            }
+        }
+
+        async function loadAllFromFirebase(type) {
+            const url = getDbEndpoint(`results/${type}`);
+            try {
+                const res = await fetch(url, { cache: "no-store" });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                if (data && typeof data === "object") {
+                    const list = Object.values(data).filter(x => x && x.issueNumber);
+                    list.sort((a, b) => String(b.issueNumber).localeCompare(String(a.issueNumber)));
+                    store[type] = list;
+                    knownIssueSets[type] = new Set(list.map(x => String(x.issueNumber)));
+                } else {
+                    store[type] = [];
+                    knownIssueSets[type] = new Set();
+                }
+
+                updateCountersAndUI();
+                updateFirebaseStatusUI(true);
+            } catch (err) {
+                console.error(`Firebase read error (${type}):`, err);
+                updateFirebaseStatusUI(false, "RTDB Err");
+            }
+        }
+
+        async function saveNewRecordsToFirebase(type, parsedItems) {
+            if (!parsedItems || parsedItems.length === 0) return false;
+
+            const patchPayload = {};
+            let newCount = 0;
+
+            parsedItems.forEach(item => {
+                const id = String(item.issueNumber);
+                if (!id || knownIssueSets[type].has(id)) return;
+                patchPayload[id] = item;
+                knownIssueSets[type].add(id);
+                store[type].push(item);
+                newCount++;
+            });
+
+            if (newCount === 0) return false;
+
+            store[type].sort((a, b) => String(b.issueNumber).localeCompare(String(a.issueNumber)));
+            updateCountersAndUI();
+
+            const url = getDbEndpoint(`results/${type}`);
+            try {
+                const res = await fetch(url, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(patchPayload)
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                updateFirebaseStatusUI(true);
+            } catch (err) {
+                console.error(`Firebase write error (${type}):`, err);
+                updateFirebaseStatusUI(false, "Write Err");
+            }
+            return true;
+        }
+
+        function parseK3Item(item) {
+            let raw = item.number ?? item.dice ?? item.openCode ?? "";
+            let dice = [];
+            if (Array.isArray(raw)) {
+                dice = raw.map(Number);
+            } else {
+                let str = String(raw).trim();
+                dice = str.includes(",")
+                    ? str.split(",").map(n => parseInt(n.trim(), 10))
+                    : str.split("").map(n => parseInt(n, 10));
+            }
+            dice = dice.filter(n => !isNaN(n)).slice(0, 3);
+            if (dice.length < 3) dice = [0, 0, 0];
+
+            const sum = item.sum != null ? Number(item.sum) : (dice[0] + dice[1] + dice[2]);
+            return {
+                issueNumber: String(item.issueNumber),
+                dice,
+                sum,
+                bigSmall: sum >= 11 ? "Big" : "Small",
+                oddEven: sum % 2 === 0 ? "Even" : "Odd",
+                savedAt: Date.now()
+            };
+        }
+
+        function parseWingoItem(item) {
+            const num = Number(item.number);
+            let color = "Red";
+            if (num === 0) color = "Red+Violet";
+            else if (num === 5) color = "Green+Violet";
+            else if ([1, 3, 7, 9].includes(num)) color = "Green";
+            return {
+                issueNumber: String(item.issueNumber),
+                number: num,
+                bigSmall: num >= 5 ? "Big" : "Small",
+                color,
+                savedAt: Date.now()
+            };
+        }
+
+        function updateCountersAndUI() {
+            document.getElementById("count-badge-K3").textContent = store.K3.length;
+            document.getElementById("count-badge-WINGO").textContent = store.WINGO.length;
+
+            if (activeTab === "STATS") {
+                renderAnalytics();
+            } else {
+                renderLiveHistoryList(activeTab);
+            }
+        }
+
+        window.switchTab = function(tab) {
+            activeTab = tab;
+
+            ["K3", "WINGO", "STATS"].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                if (t === tab) {
+                    const activeColor = t === "K3" ? "bg-indigo-600" : (t === "WINGO" ? "bg-emerald-600" : "bg-amber-600");
+                    btn.className = `py-2 rounded-lg font-bold text-xs sm:text-sm transition-all ${activeColor} text-white shadow`;
+                } else {
+                    btn.className = "py-2 rounded-lg font-bold text-xs sm:text-sm transition-all text-gray-400 hover:text-white";
+                }
+            });
+
+            const liveSection = document.getElementById("live-view-section");
+            const statsSection = document.getElementById("stats-view-section");
+
+            if (tab === "STATS") {
+                liveSection.classList.add("hidden");
+                statsSection.classList.remove("hidden");
+                renderAnalytics();
+            } else {
+                statsSection.classList.add("hidden");
+                liveSection.classList.remove("hidden");
+
+                const liveCard = document.getElementById("live-card");
+                liveCard.className = tab === "K3"
+                    ? "bg-gradient-to-br from-indigo-900 via-purple-900 to-gray-900 rounded-2xl p-5 shadow-xl border border-indigo-500/30 flex justify-between items-center"
+                    : "bg-gradient-to-br from-emerald-900 via-teal-900 to-gray-900 rounded-2xl p-5 shadow-xl border border-emerald-500/30 flex justify-between items-center";
+
+                document.getElementById("active-mode-badge").textContent = APIS[tab].name;
+                document.getElementById("live-issue").textContent = liveIssues[tab] || "Loading...";
+                renderLiveHistoryList(tab);
+            }
+        };
+
+        window.switchStatsMode = function(mode) {
+            statsMode = mode;
+            const btnK3 = document.getElementById("stats-sub-K3");
+            const btnWg = document.getElementById("stats-sub-WINGO");
+
+            if (mode === "K3") {
+                btnK3.className = "py-2 rounded-lg font-bold text-xs transition-all bg-indigo-600 text-white";
+                btnWg.className = "py-2 rounded-lg font-bold text-xs transition-all text-gray-400 hover:text-white";
+            } else {
+                btnWg.className = "py-2 rounded-lg font-bold text-xs transition-all bg-emerald-600 text-white";
+                btnK3.className = "py-2 rounded-lg font-bold text-xs transition-all text-gray-400 hover:text-white";
+            }
+            renderAnalytics();
+        };
+
+        function renderLiveHistoryList(type) {
+            const list = store[type];
+            const headerEl = document.getElementById("table-header");
+            const listEl = document.getElementById("history-list");
+            document.getElementById("history-count-label").textContent = `${list.length} total saved in database`;
+
+            if (!list || list.length === 0) {
+                listEl.innerHTML = `<p class="text-gray-500 text-center py-6 text-sm">Waiting for ${APIS[type].name} results...</p>`;
+                return;
+            }
+
+            if (type === "K3") {
+                headerEl.innerHTML = `
+                    <div class="col-span-4">Period</div>
+                    <div class="col-span-4 text-center">Dice</div>
+                    <div class="col-span-2 text-center">Sum</div>
+                    <div class="col-span-2 text-right">Result</div>
+                `;
+
+                const top = list[0];
+                document.getElementById("latest-issue").textContent = `Period: ${top.issueNumber}`;
+                document.getElementById("latest-visual").innerHTML = `
+                    <div class="flex gap-1">
+                        <span class="dice-box">${top.dice[0]}</span>
+                        <span class="dice-box">${top.dice[1]}</span>
+                        <span class="dice-box">${top.dice[2]}</span>
+                    </div>
+                    <span class="px-2 py-1 rounded-lg bg-yellow-500/20 text-yellow-300 border border-yellow-500/40 font-mono font-bold text-xs">
+                        Sum ${top.sum}
+                    </span>
+                `;
+
+                listEl.innerHTML = list.slice(0, 40).map(item => {
+                    const bsColor = item.bigSmall === "Big" ? "bg-orange-600/80 text-white" : "bg-blue-600/80 text-white";
+                    const oeColor = item.oddEven === "Odd" ? "bg-purple-600/80 text-white" : "bg-teal-600/80 text-white";
+                    return `
+                        <div class="grid grid-cols-12 items-center py-2.5 px-2 text-xs font-mono hover:bg-gray-800/50 transition">
+                            <div class="col-span-4 text-gray-300 truncate pr-1" title="${item.issueNumber}">
+                                ${String(item.issueNumber).slice(-8)}
+                            </div>
+                            <div class="col-span-4 flex justify-center gap-1">
+                                <span class="w-6 h-6 rounded bg-gray-800 border border-gray-600 flex items-center justify-center font-bold text-yellow-400">${item.dice[0]}</span>
+                                <span class="w-6 h-6 rounded bg-gray-800 border border-gray-600 flex items-center justify-center font-bold text-yellow-400">${item.dice[1]}</span>
+                                <span class="w-6 h-6 rounded bg-gray-800 border border-gray-600 flex items-center justify-center font-bold text-yellow-400">${item.dice[2]}</span>
+                            </div>
+                            <div class="col-span-2 text-center font-extrabold text-sm text-white">${item.sum}</div>
+                            <div class="col-span-2 flex flex-col items-end gap-1">
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${bsColor}">${item.bigSmall}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${oeColor}">${item.oddEven}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+            } else {
+                headerEl.innerHTML = `
+                    <div class="col-span-5">Period</div>
+                    <div class="col-span-2 text-center">Number</div>
+                    <div class="col-span-2 text-center">Size</div>
+                    <div class="col-span-3 text-right">Color</div>
+                `;
+
+                const top = list[0];
+                const topBadge = getWingoBadge(top.number);
+                document.getElementById("latest-issue").textContent = `Period: ${top.issueNumber}`;
+                document.getElementById("latest-visual").innerHTML = `
+                    <span class="w-8 h-8 rounded-full flex items-center justify-center font-extrabold text-sm text-white shadow ${topBadge.bg}">
+                        ${top.number}
+                    </span>
+                    <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${topBadge.bg} text-white">
+                        ${topBadge.label} • ${top.bigSmall}
+                    </span>
+                `;
+
+                listEl.innerHTML = list.slice(0, 40).map(item => {
+                    const sizeClass = item.bigSmall === "Big" ? "text-orange-400" : "text-blue-400";
+                    const badge = getWingoBadge(item.number);
+                    return `
+                        <div class="grid grid-cols-12 items-center py-2.5 px-2 text-xs font-mono hover:bg-gray-800/50 transition">
+                            <div class="col-span-5 text-gray-300 truncate pr-1" title="${item.issueNumber}">
+                                ${String(item.issueNumber).slice(-8)}
+                            </div>
+                            <div class="col-span-2 flex justify-center">
+                                <span class="w-7 h-7 rounded-full flex items-center justify-center font-extrabold text-white shadow ${badge.bg}">
+                                    ${item.number}
+                                </span>
+                            </div>
+                            <div class="col-span-2 text-center font-bold ${sizeClass}">${item.bigSmall}</div>
+                            <div class="col-span-3 text-right">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white ${badge.bg}">
+                                    ${badge.label}
+                                </span>
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+            }
+        }
+
+        function getWingoBadge(num) {
+            if (num === 0) return { label: "Red+Violet", bg: "bg-red-violet" };
+            if (num === 5) return { label: "Green+Violet", bg: "bg-green-violet" };
+            if ([1, 3, 7, 9].includes(num)) return { label: "Green", bg: "bg-green-600" };
+            return { label: "Red", bg: "bg-red-600" };
+        }
+
+        function renderAnalytics() {
+            const data = store[statsMode];
+            const total = data.length;
+            document.getElementById("stats-sample-count").textContent = `Total DB Draws (${APIS[statsMode].name}): ${total}`;
+
+            let bigCount = 0, smallCount = 0;
+            data.forEach(d => d.bigSmall === "Big" ? bigCount++ : smallCount++);
+
+            const bigPct = total ? ((bigCount / total) * 100).toFixed(1) : 50;
+            const smallPct = total ? (100 - parseFloat(bigPct)).toFixed(1) : 50;
+
+            document.getElementById("bs-counts").textContent = `Big: ${bigCount} | Small: ${smallCount}`;
+            const barBig = document.getElementById("bar-big");
+            const barSmall = document.getElementById("bar-small");
+            barBig.style.width = `${Math.max(8, bigPct)}%`;
+            barSmall.style.width = `${Math.max(8, smallPct)}%`;
+            barBig.textContent = `${bigPct}%`;
+            barSmall.textContent = `${smallPct}%`;
+
+            const bar2Title = document.getElementById("bar2-title");
+            const bar2Counts = document.getElementById("bar2-counts");
+            const bar2Container = document.getElementById("bar2-container");
+            const bar2Legend = document.getElementById("bar2-legend");
+
+            if (statsMode === "K3") {
+                let odd = 0, even = 0;
+                data.forEach(d => d.oddEven === "Odd" ? odd++ : even++);
+                const oddPct = total ? ((odd / total) * 100).toFixed(1) : 50;
+                const evenPct = total ? (100 - parseFloat(oddPct)).toFixed(1) : 50;
+
+                bar2Title.textContent = "2. Odd vs Even Ratio (K3 Sum)";
+                bar2Counts.textContent = `Odd: ${odd} | Even: ${even}`;
+                bar2Container.innerHTML = `
+                    <div style="width: ${Math.max(8, oddPct)}%" class="bg-gradient-to-r from-purple-600 to-fuchsia-500 flex items-center justify-start pl-2.5 text-white transition-all duration-500">${oddPct}%</div>
+                    <div style="width: ${Math.max(8, evenPct)}%" class="bg-gradient-to-r from-teal-500 to-emerald-600 flex items-center justify-end pr-2.5 text-white transition-all duration-500">${evenPct}%</div>
+                `;
+                bar2Legend.innerHTML = `
+                    <span class="text-purple-400">● ODD</span>
+                    <span class="text-teal-400">EVEN ●</span>
+                `;
+            } else {
+                let green = 0, red = 0, violet = 0;
+                data.forEach(d => {
+                    if (d.color.includes("Green")) green++;
+                    if (d.color.includes("Red")) red++;
+                    if (d.color.includes("Violet")) violet++;
+                });
+                const totalHits = (green + red + violet) || 1;
+                const gPct = total ? ((green / totalHits) * 100).toFixed(1) : 33.3;
+                const rPct = total ? ((red / totalHits) * 100).toFixed(1) : 33.3;
+                const vPct = total ? ((violet / totalHits) * 100).toFixed(1) : 33.4;
+
+                bar2Title.textContent = "2. Color Appearance Share";
+                bar2Counts.textContent = `G:${green} | R:${red} | V:${violet}`;
+                bar2Container.innerHTML = `
+                    <div style="width: ${Math.max(10, gPct)}%" class="bg-green-600 flex items-center justify-center text-white transition-all duration-500">${gPct}%</div>
+                    <div style="width: ${Math.max(10, rPct)}%" class="bg-red-600 flex items-center justify-center text-white transition-all duration-500">${rPct}%</div>
+                    <div style="width: ${Math.max(10, vPct)}%" class="bg-purple-600 flex items-center justify-center text-white transition-all duration-500">${vPct}%</div>
+                `;
+                bar2Legend.innerHTML = `
+                    <span class="text-green-400">● GREEN</span>
+                    <span class="text-red-400">● RED</span>
+                    <span class="text-purple-400">● VIOLET (0 & 5)</span>
+                `;
+            }
+
+            const numListEl = document.getElementById("number-bars-list");
+            const bar3Title = document.getElementById("bar3-title");
+            const hotBadge = document.getElementById("hot-number-badge");
+            const k3DiceCard = document.getElementById("k3-dice-freq-card");
+
+            if (statsMode === "K3") {
+                bar3Title.textContent = "3. K3 Sum (3–18) Frequency %";
+                k3DiceCard.classList.remove("hidden");
+
+                const sumCounts = {};
+                for (let s = 3; s <= 18; s++) sumCounts[s] = 0;
+                const diceCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+
+                data.forEach(d => {
+                    if (sumCounts[d.sum] !== undefined) sumCounts[d.sum]++;
+                    (d.dice || []).forEach(face => {
+                        if (diceCounts[face] !== undefined) diceCounts[face]++;
+                    });
+                });
+
+                let maxCount = Math.max(1, ...Object.values(sumCounts));
+                let hotSum = Object.keys(sumCounts).reduce((a, b) => sumCounts[a] >= sumCounts[b] ? a : b);
+                hotBadge.textContent = total ? `Hot Sum: ${hotSum} (${sumCounts[hotSum]}x)` : "Hot: —";
+
+                numListEl.innerHTML = Object.keys(sumCounts).map(sumKey => {
+                    const cnt = sumCounts[sumKey];
+                    const pct = total ? ((cnt / total) * 100).toFixed(1) : "0.0";
+                    const barWidth = total ? Math.round((cnt / maxCount) * 100) : 0;
+                    const tag = Number(sumKey) >= 11 ? "B" : "S";
+                    const tagColor = tag === "B" ? "text-orange-400" : "text-blue-400";
+
+                    return `
+                        <div class="flex items-center gap-2 text-xs font-mono">
+                            <span class="w-11 font-bold text-gray-200">Sum ${sumKey}</span>
+                            <span class="w-4 font-bold ${tagColor}">${tag}</span>
+                            <div class="flex-1 h-5 bg-gray-800 rounded-md overflow-hidden">
+                                <div style="width: ${barWidth}%" class="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500"></div>
+                            </div>
+                            <span class="w-20 text-right text-gray-300">${cnt} (${pct}%)</span>
+                        </div>
+                    `;
+                }).join("");
+
+                const totalFaces = (total * 3) || 1;
+                document.getElementById("k3-dice-bars").innerHTML = [1, 2, 3, 4, 5, 6].map(face => {
+                    const cnt = diceCounts[face];
+                    const pct = total ? ((cnt / totalFaces) * 100).toFixed(1) : "0.0";
+                    return `
+                        <div class="bg-gray-950 p-2.5 rounded-xl border border-gray-800 flex items-center justify-between text-xs font-mono">
+                            <div class="flex items-center gap-2">
+                                <span class="w-6 h-6 rounded bg-gray-800 border border-gray-600 flex items-center justify-center font-bold text-yellow-400">${face}</span>
+                                <span class="text-gray-400">${cnt}x</span>
+                            </div>
+                            <span class="font-bold text-emerald-400">${pct}%</span>
+                        </div>
+                    `;
+                }).join("");
+            } else {
+                bar3Title.textContent = "3. WinGo Number (0–9) Frequency %";
+                k3DiceCard.classList.add("hidden");
+
+                const numCounts = {};
+                for (let n = 0; n <= 9; n++) numCounts[n] = 0;
+                data.forEach(d => {
+                    if (numCounts[d.number] !== undefined) numCounts[d.number]++;
+                });
+
+                let maxCount = Math.max(1, ...Object.values(numCounts));
+                let hotNum = Object.keys(numCounts).reduce((a, b) => numCounts[a] >= numCounts[b] ? a : b);
+                hotBadge.textContent = total ? `Hot No: ${hotNum} (${numCounts[hotNum]}x)` : "Hot: —";
+
+                numListEl.innerHTML = Object.keys(numCounts).map(numKey => {
+                    const num = Number(numKey);
+                    const cnt = numCounts[num];
+                    const pct = total ? ((cnt / total) * 100).toFixed(1) : "0.0";
+                    const barWidth = total ? Math.round((cnt / maxCount) * 100) : 0;
+                    const badge = getWingoBadge(num);
+
+                    return `
+                        <div class="flex items-center gap-2.5 text-xs font-mono">
+                            <span class="w-6 h-6 rounded-full flex items-center justify-center font-extrabold text-white shadow ${badge.bg}">
+                                ${num}
+                            </span>
+                            <div class="flex-1 h-5 bg-gray-800 rounded-md overflow-hidden">
+                                <div style="width: ${barWidth}%" class="h-full ${badge.bg} transition-all duration-500"></div>
+                            </div>
+                            <span class="w-24 text-right text-gray-300">${cnt} (${pct}%)</span>
+                        </div>
+                    `;
+                }).join("");
+            }
+        }
+
+        window.clearFirebaseNode = async function() {
+            if (!confirm(`Firebase se ${APIS[statsMode].name} ka saara saved data delete karein?`)) return;
+            try {
+                await fetch(getDbEndpoint(`results/${statsMode}`), { method: "DELETE" });
+                store[statsMode] = [];
+                knownIssueSets[statsMode] = new Set();
+                updateCountersAndUI();
+                updateFirebaseStatusUI(true);
+            } catch (e) {
+                alert("Delete failed: " + e.message);
+            }
+        };
+
+        window.exportSavedData = function() {
+            const blob = new Blob([JSON.stringify(store, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `glass677_k3_wingo_${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        };
+
+        async function fetchJson(url) {
+            const res = await fetch(`${url}?ts=${Date.now()}`, { cache: "no-store" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return await res.json();
+        }
+
+        async function syncGameType(type, forceHist = false) {
+            const cfg = APIS[type];
+            const liveData = await fetchJson(cfg.live);
+            const cur = liveData?.current || {};
+            const issue = String(cur.issueNumber || "");
+            liveTimers[type] = Number(cur.endTime || 0);
+            if (issue) liveIssues[type] = issue;
+
+            if (activeTab === type && issue) {
+                document.getElementById("live-issue").textContent = issue;
+            }
+
+            if (forceHist || (issue && issue !== lastFetchedIssues[type])) {
+                lastFetchedIssues[type] = issue;
+                const histData = await fetchJson(cfg.hist);
+                const list = histData?.data?.list || [];
+                const parsedList = list.map(item => type === "K3" ? parseK3Item(item) : parseWingoItem(item));
+                await saveNewRecordsToFirebase(type, parsedList);
+            }
+        }
+
+        window.syncAllBackground = async function(forceHist = false) {
+            try {
+                await Promise.all([
+                    syncGameType("K3", forceHist),
+                    syncGameType("WINGO", forceHist)
+                ]);
+                const statusEl = document.getElementById("api-status");
+                statusEl.textContent = "● API Live";
+                statusEl.className = "text-[11px] font-mono px-2 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700";
+            } catch (e) {
+                const statusEl = document.getElementById("api-status");
+                statusEl.textContent = "● API Err";
+                statusEl.className = "text-[11px] font-mono px-2 py-1 rounded-full bg-red-950 text-red-400 border border-red-700";
+            }
+        };
+
+        window.manualFullSync = async function() {
+            await Promise.all([
+                loadAllFromFirebase("K3"),
+                loadAllFromFirebase("WINGO")
+            ]);
+            await window.syncAllBackground(true);
+        };
+
+        function updateTimerTick() {
+            if (activeTab === "STATS") return;
+            const endTime = liveTimers[activeTab];
+            if (!endTime) return;
+
+            const leftMs = Math.max(0, endTime - Date.now());
+            const totalSec = Math.floor(leftMs / 1000);
+            const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+            const secs = String(totalSec % 60).padStart(2, "0");
+
+            const timerEl = document.getElementById("live-timer");
+            timerEl.textContent = `${mins}:${secs}`;
+            timerEl.className = totalSec <= 5
+                ? "text-3xl font-mono font-black text-red-400 mt-1 animate-pulse"
+                : "text-3xl font-mono font-black text-yellow-400 mt-1";
+
+            if (totalSec === 0) {
+                syncGameType(activeTab, true);
+            }
+        }
+
+        (async function init() {
+            renderLiveHistoryList("K3");
+            await window.manualFullSync();
+
+            setInterval(() => window.syncAllBackground(false), 1500);
+            setInterval(updateTimerTick, 250);
+            setInterval(() => {
+                loadAllFromFirebase("K3");
+                loadAllFromFirebase("WINGO");
+            }, 15000);
+        })();
+    </script>
+</body>
+</html>
