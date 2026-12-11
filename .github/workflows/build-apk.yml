@@ -17,11 +17,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 17 with Gradle cache
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: "gradle"
 
       - name: Install Pillow for icon resizing
         run: pip install --break-system-packages pillow || pip install pillow
@@ -39,7 +40,6 @@ jobs:
           for d in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
               os.makedirs(f"app/src/main/res/{d}", exist_ok=True)
 
-          # Embed repo index.html into Android assets
           if os.path.exists("index.html"):
               shutil.copyfile("index.html", "app/src/main/assets/index.html")
           else:
@@ -899,12 +899,21 @@ jobs:
       - name: Generate Gradle Wrapper if missing
         run: |
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-version 8.7 --distribution-type all
+            for i in 1 2 3 4; do
+              gradle wrapper --gradle-version 8.7 --distribution-type all && break
+              echo "Gradle wrapper attempt $i hit rate limit, retrying in 15s..."
+              sleep 15
+            done
           fi
           chmod +x ./gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew assembleDebug --no-daemon --stacktrace && break
+            echo "Gradle build attempt $i hit rate limit, retrying in 15s..."
+            sleep 15
+          done
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
