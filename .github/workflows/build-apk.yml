@@ -17,12 +17,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17 with Gradle cache
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-          cache: "gradle"
 
       - name: Install Pillow for icon resizing
         run: pip install --break-system-packages pillow || pip install pillow
@@ -895,6 +894,16 @@ jobs:
           }
           ''')
           EOF
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-8.7-${{ hashFiles('gradle.properties', 'build.gradle', 'app/build.gradle') }}
+          restore-keys: |
+            gradle-8.7-
 
       - name: Generate Gradle Wrapper if missing
         run: |
