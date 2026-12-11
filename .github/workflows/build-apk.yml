@@ -1,0 +1,897 @@
+name: Build BG Result Viewer APK
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Generate Android project & apply repo logo.png
+        run: |
+          python3 - << 'EOF'
+          import os, shutil
+          from PIL import Image
+
+          os.makedirs("app/src/main/java/com/akash/bgviewer", exist_ok=True)
+          os.makedirs("app/src/main/res/layout", exist_ok=True)
+          os.makedirs("app/src/main/res/values", exist_ok=True)
+          for d in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
+              os.makedirs(f"app/src/main/res/{d}", exist_ok=True)
+
+          # Copy user-uploaded logo.png if present, else generate Red/Green fallback
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          if os.path.exists("logo.png"):
+              src_img = Image.open("logo.png").convert("RGBA")
+              for folder, px in sizes.items():
+                  resized = src_img.resize((px, px), Image.Resampling.LANCZOS)
+                  resized.save(f"app/src/main/res/{folder}/ic_launcher.png", "PNG")
+                  resized.save(f"app/src/main/res/{folder}/ic_launcher_round.png", "PNG")
+          else:
+              for folder, px in sizes.items():
+                  img = Image.new("RGBA", (px, px), (22, 163, 74, 255))
+                  img.save(f"app/src/main/res/{folder}/ic_launcher.png", "PNG")
+                  img.save(f"app/src/main/res/{folder}/ic_launcher_round.png", "PNG")
+
+          with open("settings.gradle", "w", encoding="utf-8") as f:
+              f.write('''pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "BGResultViewer"
+          include(":app")
+          ''')
+
+          with open("build.gradle", "w", encoding="utf-8") as f:
+              f.write('''plugins {
+              id "com.android.application" version "8.5.2" apply false
+          }
+          ''')
+
+          with open("gradle.properties", "w", encoding="utf-8") as f:
+              f.write('''org.gradle.jvmargs=-Xmx2560m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          ''')
+
+          with open("app/proguard-rules.pro", "w", encoding="utf-8") as f:
+              f.write("# Keep rules\n")
+
+          with open("app/build.gradle", "w", encoding="utf-8") as f:
+              f.write('''plugins {
+              id "com.android.application"
+          }
+
+          android {
+              namespace "com.akash.bgviewer"
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.akash.bgviewer"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+                  }
+                  debug {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              implementation "androidx.appcompat:appcompat:1.7.0"
+              implementation "com.google.android.material:material:1.12.0"
+          }
+          ''')
+
+          with open("app/src/main/AndroidManifest.xml", "w", encoding="utf-8") as f:
+              f.write('''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.BGResultViewer"
+                  android:usesCleartextTraffic="true">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+                      android:launchMode="singleTop">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".BgSyncForegroundService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
+
+              </application>
+          </manifest>
+          ''')
+
+          with open("app/src/main/res/values/strings.xml", "w", encoding="utf-8") as f:
+              f.write('<resources><string name="app_name">BG Result Viewer</string></resources>\n')
+
+          with open("app/src/main/res/values/colors.xml", "w", encoding="utf-8") as f:
+              f.write('''<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="bg_dark">#090D16</color>
+              <color name="panel_dark">#111827</color>
+              <color name="accent_red">#DC2626</color>
+              <color name="accent_green">#16A34A</color>
+              <color name="text_white">#F9FAFB</color>
+              <color name="text_muted">#9CA3AF</color>
+          </resources>
+          ''')
+
+          with open("app/src/main/res/values/themes.xml", "w", encoding="utf-8") as f:
+              f.write('''<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.BGResultViewer" parent="Theme.Material3.Dark.NoActionBar">
+                  <item name="colorPrimary">@color/accent_green</item>
+                  <item name="colorSecondary">@color/accent_red</item>
+                  <item name="android:windowBackground">@color/bg_dark</item>
+                  <item name="android:statusBarColor">@color/panel_dark</item>
+                  <item name="android:navigationBarColor">@color/panel_dark</item>
+              </style>
+          </resources>
+          ''')
+
+          with open("app/src/main/res/layout/activity_main.xml", "w", encoding="utf-8") as f:
+              f.write('''<?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical"
+              android:background="@color/bg_dark">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal"
+                  android:gravity="center_vertical"
+                  android:padding="8dp"
+                  android:background="@color/panel_dark">
+
+                  <ImageView
+                      android:layout_width="34dp"
+                      android:layout_height="34dp"
+                      android:src="@mipmap/ic_launcher_round"
+                      android:contentDescription="Logo" />
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:orientation="vertical"
+                      android:layout_marginStart="8dp"
+                      android:layout_marginEnd="8dp">
+
+                      <TextView
+                          android:id="@+id/tvBgStatus"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="BG: OFF"
+                          android:textColor="@color/text_muted"
+                          android:textSize="12sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tvSiteUrl"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:text="Loading site..."
+                          android:textColor="@color/text_white"
+                          android:textSize="11sp"
+                          android:ellipsize="end"
+                          android:singleLine="true" />
+                  </LinearLayout>
+
+                  <Button
+                      android:id="@+id/btnToggleBg"
+                      android:layout_width="wrap_content"
+                      android:layout_height="40dp"
+                      android:text="Start BG"
+                      android:textAllCaps="false"
+                      android:textStyle="bold"
+                      android:textColor="@color/text_white"
+                      android:backgroundTint="@color/accent_green"
+                      android:paddingStart="14dp"
+                      android:paddingEnd="14dp" />
+              </LinearLayout>
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal"
+                  android:gravity="center_vertical"
+                  android:paddingStart="8dp"
+                  android:paddingEnd="8dp"
+                  android:paddingBottom="6dp"
+                  android:background="@color/panel_dark">
+
+                  <EditText
+                      android:id="@+id/etSiteUrl"
+                      android:layout_width="0dp"
+                      android:layout_height="36dp"
+                      android:layout_weight="1"
+                      android:hint="https://your-github-pages-url/index.html"
+                      android:textColor="@color/text_white"
+                      android:textColorHint="@color/text_muted"
+                      android:textSize="12sp"
+                      android:paddingStart="10dp"
+                      android:paddingEnd="10dp"
+                      android:inputType="textUri"
+                      android:singleLine="true"
+                      android:background="#1F2937" />
+
+                  <Button
+                      android:id="@+id/btnLoadUrl"
+                      android:layout_width="wrap_content"
+                      android:layout_height="36dp"
+                      android:layout_marginStart="6dp"
+                      android:text="Open"
+                      android:textAllCaps="false"
+                      android:textSize="12sp"
+                      android:textStyle="bold"
+                      android:textColor="@color/text_white"
+                      android:backgroundTint="#374151" />
+              </LinearLayout>
+
+              <View
+                  android:layout_width="match_parent"
+                  android:layout_height="1dp"
+                  android:background="#1F2937" />
+
+              <WebView
+                  android:id="@+id/webView"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+
+          </LinearLayout>
+          ''')
+
+          with open("app/src/main/java/com/akash/bgviewer/BgSyncForegroundService.java", "w", encoding="utf-8") as f:
+              f.write('''package com.akash.bgviewer;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.ConnectivityManager;
+          import android.net.NetworkCapabilities;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import android.os.PowerManager;
+          import android.webkit.CookieManager;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import androidx.annotation.Nullable;
+          import androidx.core.app.NotificationCompat;
+
+          public class BgSyncForegroundService extends Service {
+
+              public static final String CHANNEL_ID = "bg_result_sync_channel";
+              public static final int NOTIFICATION_ID = 1045;
+              public static final String EXTRA_SITE_URL = "extra_site_url";
+              public static final String ACTION_STOP = "com.akash.bgviewer.ACTION_STOP";
+
+              private static volatile boolean running = false;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private PowerManager.WakeLock wakeLock;
+              private WebView bgWebView;
+              private String currentSiteUrl = "";
+              private static final long SYNC_INTERVAL_MS = 15000L;
+
+              private final Runnable syncRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!running) return;
+                      runLightweightSyncPass();
+                      handler.postDelayed(this, SYNC_INTERVAL_MS);
+                  }
+              };
+
+              public static boolean isRunning() {
+                  return running;
+              }
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  createNotificationChannel();
+                  acquireWakeLock();
+                  initBgWebView();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                      stopForegroundServiceCleanly();
+                      return START_NOT_STICKY;
+                  }
+
+                  String requestedUrl = intent != null ? intent.getStringExtra(EXTRA_SITE_URL) : null;
+                  if (requestedUrl != null && !requestedUrl.trim().isEmpty()) {
+                      currentSiteUrl = requestedUrl.trim();
+                  } else if (currentSiteUrl.isEmpty()) {
+                      currentSiteUrl = MainActivity.getSavedOrDefaultUrl(this);
+                  }
+
+                  running = true;
+                  startForeground(NOTIFICATION_ID, buildNotification("BG sync active • Low data mode"));
+
+                  handler.removeCallbacks(syncRunnable);
+                  handler.post(syncRunnable);
+                  return START_STICKY;
+              }
+
+              private void initBgWebView() {
+                  try {
+                      bgWebView = new WebView(this);
+                      WebSettings settings = bgWebView.getSettings();
+                      settings.setJavaScriptEnabled(true);
+                      settings.setDomStorageEnabled(true);
+                      settings.setDatabaseEnabled(true);
+                      settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                      settings.setLoadsImagesAutomatically(false);
+                      settings.setBlockNetworkImage(true);
+                      settings.setMediaPlaybackRequiresUserGesture(true);
+
+                      CookieManager.getInstance().setAcceptCookie(true);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          CookieManager.getInstance().setAcceptThirdPartyCookies(bgWebView, true);
+                      }
+
+                      bgWebView.setWebViewClient(new WebViewClient() {
+                          @Override
+                          public void onPageFinished(WebView view, String url) {
+                              String js = "(function(){ try { " +
+                                      "if (typeof window.syncAllBackground === 'function') { window.syncAllBackground(false); } " +
+                                      "else if (typeof window.manualFullSync === 'function') { window.manualFullSync(); } " +
+                                      "} catch(e){} })();";
+                              view.evaluateJavascript(js, null);
+                          }
+                      });
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void runLightweightSyncPass() {
+                  if (!isNetworkAvailable()) {
+                      updateNotificationText("Waiting for network...");
+                      return;
+                  }
+                  try {
+                      if (bgWebView == null) {
+                          initBgWebView();
+                      }
+                      if (bgWebView != null && !currentSiteUrl.isEmpty()) {
+                          String loadedUrl = bgWebView.getUrl();
+                          if (loadedUrl == null || !loadedUrl.startsWith(currentSiteUrl)) {
+                              bgWebView.loadUrl(currentSiteUrl);
+                          } else {
+                              String js = "(function(){ try { " +
+                                      "if (typeof window.syncAllBackground === 'function') { window.syncAllBackground(false); } " +
+                                      "else if (typeof window.manualFullSync === 'function') { window.manualFullSync(); } " +
+                                      "} catch(e){} })();";
+                              bgWebView.evaluateJavascript(js, null);
+                          }
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private boolean isNetworkAvailable() {
+                  try {
+                      ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                      if (cm == null) return false;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          android.net.Network net = cm.getActiveNetwork();
+                          if (net == null) return false;
+                          NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+                          return caps != null && (
+                                  caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                                  caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                                  caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                          );
+                      } else {
+                          android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+                          return info != null && info.isConnected();
+                      }
+                  } catch (Throwable ignored) {
+                      return true;
+                  }
+              }
+
+              private void acquireWakeLock() {
+                  try {
+                      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                      if (pm != null && wakeLock == null) {
+                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BGResultViewer:SyncLock");
+                          wakeLock.setReferenceCounted(false);
+                          wakeLock.acquire(60 * 60 * 1000L);
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void releaseWakeLock() {
+                  try {
+                      if (wakeLock != null && wakeLock.isHeld()) {
+                          wakeLock.release();
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void stopForegroundServiceCleanly() {
+                  running = false;
+                  handler.removeCallbacks(syncRunnable);
+                  releaseWakeLock();
+                  try {
+                      if (bgWebView != null) {
+                          bgWebView.stopLoading();
+                          bgWebView.destroy();
+                          bgWebView = null;
+                      }
+                  } catch (Throwable ignored) {
+                  }
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                          stopForeground(STOP_FOREGROUND_REMOVE);
+                      } else {
+                          stopForeground(true);
+                      }
+                  } catch (Throwable ignored) {
+                  }
+                  stopSelf();
+              }
+
+              private Notification buildNotification(String statusText) {
+                  Intent openIntent = new Intent(this, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      flags |= PendingIntent.FLAG_IMMUTABLE;
+                  }
+                  PendingIntent contentPendingIntent = PendingIntent.getActivity(this, 0, openIntent, flags);
+
+                  Intent stopIntent = new Intent(this, BgSyncForegroundService.class);
+                  stopIntent.setAction(ACTION_STOP);
+                  PendingIntent stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, flags);
+
+                  return new NotificationCompat.Builder(this, CHANNEL_ID)
+                          .setSmallIcon(R.mipmap.ic_launcher)
+                          .setContentTitle("BG Result Viewer Running")
+                          .setContentText(statusText)
+                          .setOngoing(true)
+                          .setOnlyAlertOnce(true)
+                          .setContentIntent(contentPendingIntent)
+                          .addAction(0, "Stop BG", stopPendingIntent)
+                          .build();
+              }
+
+              private void updateNotificationText(String statusText) {
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) {
+                          nm.notify(NOTIFICATION_ID, buildNotification(statusText));
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                              CHANNEL_ID,
+                              "Background Result Sync",
+                              NotificationManager.IMPORTANCE_LOW
+                      );
+                      channel.setDescription("Keeps result viewer syncing in background with low data usage");
+                      NotificationManager nm = getSystemService(NotificationManager.class);
+                      if (nm != null) {
+                          nm.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  running = false;
+                  handler.removeCallbacks(syncRunnable);
+                  releaseWakeLock();
+                  try {
+                      if (bgWebView != null) {
+                          bgWebView.destroy();
+                          bgWebView = null;
+                      }
+                  } catch (Throwable ignored) {
+                  }
+                  super.onDestroy();
+              }
+
+              @Nullable
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          ''')
+
+          with open("app/src/main/java/com/akash/bgviewer/MainActivity.java", "w", encoding="utf-8") as f:
+              f.write('''package com.akash.bgviewer;
+
+          import android.Manifest;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.View;
+          import android.webkit.CookieManager;
+          import android.webkit.RenderProcessGoneDetail;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+
+          public class MainActivity extends AppCompatActivity {
+
+              private static final String PREFS_NAME = "bg_viewer_prefs";
+              private static final String KEY_URL = "site_url";
+              private static final String DEFAULT_URL = "https://example.github.io/result-viewer/index.html";
+
+              private WebView webView;
+              private Button btnToggleBg;
+              private Button btnLoadUrl;
+              private EditText etSiteUrl;
+              private TextView tvBgStatus;
+              private TextView tvSiteUrl;
+
+              private final Handler uiHandler = new Handler(Looper.getMainLooper());
+              private final Runnable uiSyncRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      refreshToggleButtonState();
+                      uiHandler.postDelayed(this, 1000L);
+                  }
+              };
+
+              public static String getSavedOrDefaultUrl(Context ctx) {
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                  String saved = prefs.getString(KEY_URL, "");
+                  if (saved != null && !saved.trim().isEmpty()) {
+                      return saved.trim();
+                  }
+                  return DEFAULT_URL;
+              }
+
+              private static void saveUrl(Context ctx, String url) {
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                  prefs.edit().putString(KEY_URL, url.trim()).apply();
+              }
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  setContentView(R.layout.activity_main);
+
+                  btnToggleBg = findViewById(R.id.btnToggleBg);
+                  btnLoadUrl = findViewById(R.id.btnLoadUrl);
+                  etSiteUrl = findViewById(R.id.etSiteUrl);
+                  tvBgStatus = findViewById(R.id.tvBgStatus);
+                  tvSiteUrl = findViewById(R.id.tvSiteUrl);
+                  webView = findViewById(R.id.webView);
+
+                  requestNotificationPermissionIfNeeded();
+                  setupWebView();
+
+                  String initialUrl = getSavedOrDefaultUrl(this);
+                  etSiteUrl.setText(initialUrl);
+                  tvSiteUrl.setText(initialUrl);
+
+                  btnToggleBg.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          if (BgSyncForegroundService.isRunning()) {
+                              stopBackgroundService();
+                          } else {
+                              startBackgroundService();
+                          }
+                      }
+                  });
+
+                  btnLoadUrl.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          String input = etSiteUrl.getText() != null ? etSiteUrl.getText().toString().trim() : "";
+                          if (input.isEmpty()) {
+                              Toast.makeText(MainActivity.this, "Please enter a valid URL", Toast.LENGTH_SHORT).show();
+                              return;
+                          }
+                          if (!input.startsWith("http://") && !input.startsWith("https://")) {
+                              input = "https://" + input;
+                              etSiteUrl.setText(input);
+                          }
+                          saveUrl(MainActivity.this, input);
+                          tvSiteUrl.setText(input);
+                          safeLoadUrl(input);
+                          if (BgSyncForegroundService.isRunning()) {
+                              startBackgroundService();
+                          }
+                      }
+                  });
+
+                  safeLoadUrl(initialUrl);
+                  refreshToggleButtonState();
+              }
+
+              private void requestNotificationPermissionIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(
+                                  this,
+                                  new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                                  101
+                          );
+                      }
+                  }
+              }
+
+              private void setupWebView() {
+                  try {
+                      WebSettings settings = webView.getSettings();
+                      settings.setJavaScriptEnabled(true);
+                      settings.setDomStorageEnabled(true);
+                      settings.setDatabaseEnabled(true);
+                      settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                      settings.setLoadsImagesAutomatically(true);
+                      settings.setUseWideViewPort(true);
+                      settings.setLoadWithOverviewMode(true);
+                      settings.setMediaPlaybackRequiresUserGesture(false);
+
+                      CookieManager.getInstance().setAcceptCookie(true);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+                      }
+
+                      webView.setWebChromeClient(new WebChromeClient());
+                      webView.setWebViewClient(new WebViewClient() {
+                          @Override
+                          public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                              Uri uri = request.getUrl();
+                              String scheme = uri != null ? uri.getScheme() : "";
+                              if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                                  tvSiteUrl.setText(uri.toString());
+                                  return false;
+                              }
+                              return true;
+                          }
+
+                          @Override
+                          public void onPageFinished(WebView view, String url) {
+                              if (url != null) {
+                                  tvSiteUrl.setText(url);
+                              }
+                          }
+
+                          @Override
+                          public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                          }
+
+                          @Override
+                          public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                              if (webView != null) {
+                                  safeLoadUrl(getSavedOrDefaultUrl(MainActivity.this));
+                              }
+                              return true;
+                          }
+                      });
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void safeLoadUrl(String url) {
+                  try {
+                      if (webView != null && url != null && !url.isEmpty()) {
+                          webView.loadUrl(url);
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              private void startBackgroundService() {
+                  try {
+                      String urlToSync = etSiteUrl.getText() != null ? etSiteUrl.getText().toString().trim() : "";
+                      if (urlToSync.isEmpty()) {
+                          urlToSync = getSavedOrDefaultUrl(this);
+                      }
+                      if (!urlToSync.startsWith("http://") && !urlToSync.startsWith("https://")) {
+                          urlToSync = "https://" + urlToSync;
+                      }
+                      saveUrl(this, urlToSync);
+                      tvSiteUrl.setText(urlToSync);
+
+                      Intent serviceIntent = new Intent(this, BgSyncForegroundService.class);
+                      serviceIntent.putExtra(BgSyncForegroundService.EXTRA_SITE_URL, urlToSync);
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          ContextCompat.startForegroundService(this, serviceIntent);
+                      } else {
+                          startService(serviceIntent);
+                      }
+
+                      uiHandler.postDelayed(this::refreshToggleButtonState, 250L);
+                      Toast.makeText(this, "Background sync started", Toast.LENGTH_SHORT).show();
+                  } catch (Throwable t) {
+                      Toast.makeText(this, "Could not start BG: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              private void stopBackgroundService() {
+                  try {
+                      Intent stopIntent = new Intent(this, BgSyncForegroundService.class);
+                      stopIntent.setAction(BgSyncForegroundService.ACTION_STOP);
+                      startService(stopIntent);
+                      uiHandler.postDelayed(this::refreshToggleButtonState, 250L);
+                      Toast.makeText(this, "Background sync stopped", Toast.LENGTH_SHORT).show();
+                  } catch (Throwable t) {
+                      Toast.makeText(this, "Could not stop BG: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              private void refreshToggleButtonState() {
+                  boolean isBgActive = BgSyncForegroundService.isRunning();
+                  if (isBgActive) {
+                      btnToggleBg.setText("Stop BG");
+                      btnToggleBg.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#DC2626")));
+                      tvBgStatus.setText("BG: RUNNING");
+                      tvBgStatus.setTextColor(Color.parseColor("#22C55E"));
+                  } else {
+                      btnToggleBg.setText("Start BG");
+                      btnToggleBg.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#16A34A")));
+                      tvBgStatus.setText("BG: OFF");
+                      tvBgStatus.setTextColor(Color.parseColor("#9CA3AF"));
+                  }
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  refreshToggleButtonState();
+                  uiHandler.removeCallbacks(uiSyncRunnable);
+                  uiHandler.post(uiSyncRunnable);
+                  try {
+                      if (webView != null) {
+                          webView.onResume();
+                          webView.resumeTimers();
+                      }
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  uiHandler.removeCallbacks(uiSyncRunnable);
+                  try {
+                      if (webView != null) {
+                          webView.onPause();
+                      }
+                  } catch (Throwable ignored) {
+                  }
+                  super.onPause();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (webView != null && webView.canGoBack()) {
+                      webView.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+          }
+          ''')
+          EOF
+
+      - name: Generate Gradle Wrapper if missing
+        run: |
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.7 --distribution-type all
+          fi
+          chmod +x ./gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BG-Result-Viewer-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
