@@ -23,6 +23,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install Pillow for icon resizing
+        run: pip install --break-system-packages pillow || pip install pillow
+
       - name: Generate Android project & apply repo logo.png
         run: |
           python3 - << 'EOF'
